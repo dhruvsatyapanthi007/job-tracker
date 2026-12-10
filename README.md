@@ -11,6 +11,15 @@ A personal job-search tracker that runs as a Claude artifact on claude.ai.
 - **Follow-ups**: a queue of people messaged for referrals and recruiters you're waiting on, grouped into Due now, To send, Coming up and Waiting. Due items show a badge and a banner.
 - **Import**: a one-time import from the original Claude Sheets tracker (Applications tab) through the Claude Docs connector.
 
+## Desktop app
+
+Open the artifact in the Claude desktop app and click **Install as app**, either in the header or in the artifact's menu. The installed app has:
+- its own window and Dock icon, with the number of due follow-ups shown as a badge on the icon
+- a View menu with shortcuts: ⌘1 Applications, ⌘2 Board, ⌘3 Connections, ⌘4 Follow-ups, ⌘N Add job, ⌘F Search
+- an optional daily notification for due follow-ups. Click **Turn on reminders** in the header to enable it.
+
+The only permission it asks for is `notifications`. It has no access to your files and can't run commands.
+
 ## How it runs
 
 `index.html` is a single self-contained page. It depends on the Claude artifact runtime (`window.claude.use(...)`):
@@ -20,6 +29,7 @@ A personal job-search tracker that runs as a Claude artifact on claude.ai.
 | `db` | Storing applications (`apps`), form answers (`qa`), follow-ups (`contacts`), LinkedIn connections (`connections`) and legacy overlays (`extras`). Rules: owner-only read and write. |
 | `mcp` (Claude Docs → `read`) | The one-time import from the tracker sheet. |
 | `user` | Identifying the signed-in owner. |
+| `desktop` | Installing it as a desktop app: Dock icon and badge, app menu, and notifications. |
 
 Opened outside claude.ai, the page renders but shows "Saved data isn't available in this view".
 
