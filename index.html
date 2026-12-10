@@ -621,14 +621,27 @@ async function initDesktop(){
       {label:"Applications",accelerator:"CmdOrCtrl+1",click:()=>setView("list")},{label:"Board",accelerator:"CmdOrCtrl+2",click:()=>setView("board")},
       {label:"Connections",accelerator:"CmdOrCtrl+3",click:()=>setView("conn")},{label:"Follow-ups",accelerator:"CmdOrCtrl+4",click:()=>setView("fu")},
       {type:"separator"},{label:"Add job…",accelerator:"CmdOrCtrl+N",click:()=>$("#addJob").click()},{label:"Search",accelerator:"CmdOrCtrl+F",click:()=>{setView("list");$("#q").focus();}}]}]).catch(()=>{});
-    try{const st=await d.permissions.state("notifications");
-      if(st==="prompt"){btn.hidden=false;btn.textContent="Turn on reminders";btn.onclick=async()=>{try{const r=await d.permissions.request(["notifications"]);btn.hidden=true;if(r.notifications==="granted"){toast("Reminders on");remindDue(true);}}catch(e){toast("Couldn't turn on reminders");}};}
-      else if(st==="denied"){btn.hidden=false;btn.textContent="Reminders off";btn.onclick=()=>d.permissions.manage().catch(()=>{});}}catch(e){}
+    setupReminderBtn();
     return;}
   if(d&&d.install){try{const st=await d.install.state();
     if(st==="available"||(st==="installed"&&d.install.open)){btn.hidden=false;btn.textContent=st==="available"?"Install as app":"Open app";
       btn.onclick=async()=>{try{const r=st==="available"?await d.install.request():await d.install.open();if(r==="installed")toast("Installing… find Job Tracker in your apps");}catch(e){toast("Couldn't do that here");}};}}catch(e){}}
 }
+async function setupReminderBtn(){const d=DESK,btn=$("#deskBtn");if(!d)return;
+  let st="unavailable";try{st=await d.permissions.state("notifications");}catch(e){}
+  btn.disabled=false;
+  if(st==="granted"){btn.hidden=false;btn.textContent="Reminders on";btn.title="Click to send a test reminder";btn.onclick=()=>testReminder();return;}
+  if(st==="denied"){btn.hidden=false;btn.textContent="Reminders off";btn.title="Open the app's permissions to allow notifications";btn.onclick=()=>d.permissions.manage().then(setupReminderBtn).catch(e=>toast("Couldn't open permissions ("+errCode(e)+")"));return;}
+  if(st==="unavailable"){btn.hidden=false;btn.textContent="Reminders unavailable";btn.title="Quit and reopen the app, then try again";btn.onclick=()=>{toast("Notifications aren't available yet. Quit the app (⌘Q), reopen it, then try again.");setupReminderBtn();};return;}
+  btn.hidden=false;btn.textContent="Turn on reminders";btn.title="";btn.onclick=()=>testReminder();}
+function errCode(e){return String((e&&e.message)||e||"error").split(":")[0];}
+async function testReminder(){const btn=$("#deskBtn");btn.disabled=true;btn.textContent="Waiting for permission…";
+  const slow=setTimeout(()=>toast("Look for a permission dialog in the app window"),2500);
+  try{await DESK.notification.show({body:"Job Tracker reminders are on. You'll get one notification a day when follow-ups are due."});
+    clearTimeout(slow);toast("Reminders on — you should see a test notification");lsSet("jt.notified","");remindDue(true);}
+  catch(e){clearTimeout(slow);const c=errCode(e);
+    toast(c==="EPERM"?"Notifications were not allowed. Use 'Reminders off' to change that.":c==="ENOSYS"?"Notifications are turned off on this Mac (System Settings → Notifications).":c==="ENOTSUP"?"Bring the app window to the front and try again.":"Couldn't turn on reminders ("+c+")");}
+  setupReminderBtn();}
 let lastBadge=null;
 function deskTick(){if(!DESK)return;const n=dueCount();const b=n?String(n):"";if(b!==lastBadge){lastBadge=b;DESK.app.dock.setBadge(b).catch(()=>{});}remindDue(false);}
 async function remindDue(force){if(!DESK||!S.ready.contacts||!S.apps.length)return;const n=dueCount();if(!n)return;
