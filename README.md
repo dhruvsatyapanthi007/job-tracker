@@ -2,6 +2,17 @@
 
 A personal job-search tracker that runs as a Claude artifact on claude.ai.
 
+## Screenshots
+
+These use made-up sample data.
+
+| | |
+| --- | --- |
+| **Applications**: ranked list with fit score, linked role, status, and connection and Q&A tags ![Applications](docs/screenshots/01-applications.png) | **Job details**: status, next step, connections, saved form answers with Copy buttons, notes ![Job details](docs/screenshots/02-job-details.png) |
+| **Filters**: status, company, batch, work type, score, date found and flags ![Filters](docs/screenshots/03-filters.png) | **Board**: the pipeline by stage ![Board](docs/screenshots/04-board.png) |
+| **Follow-ups**: due now, to send, coming up ![Follow-ups](docs/screenshots/05-follow-ups.png) | **Connections**: who you know at each company ![Connections](docs/screenshots/06-connections.png) |
+| **Help**: getting started and ready-to-copy Claude prompts ![Help](docs/screenshots/07-help.png) | |
+
 ## Getting started (new users)
 
 ### 1. Get your own copy
