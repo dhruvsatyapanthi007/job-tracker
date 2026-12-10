@@ -74,6 +74,7 @@ body.desk .top button,body.desk .top a{app-region:no-drag;-webkit-app-region:no-
       <button class="tab" data-view="conn">Connections</button>
       <button class="tab" data-view="fu">Follow-ups<span class="badge z" id="fuBadge">0</span></button>
       <button class="tab" data-view="data">Data</button>
+      <button class="tab" data-view="help">Help</button>
     </div>
   </div>
 </header>
@@ -175,6 +176,50 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 80px}
   <section id="vConn" hidden>
     <div class="bar2"><input type="search" id="q3" placeholder="Search companies or people…"><label class="count" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="onlyPeople" checked> Only companies with connections</label></div>
     <div class="cg" id="cg"></div>
+  </section>
+
+  <style>
+  .help{max-width:860px;display:grid;gap:14px}
+  .hb{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;box-shadow:var(--sh)}
+  .hb h2{margin:0 0 8px;font-size:17px}.hb p,.hb li{color:var(--ink);font-size:14.5px}.hb p{margin:0 0 8px}
+  .hb ol,.hb ul{margin:0;padding-left:20px;display:grid;gap:6px}
+  .pr{display:grid;gap:8px}
+  .pr .p{display:flex;gap:10px;align-items:flex-start;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .pr .p div{flex:1}.pr .p b{display:block;font-size:12.5px;color:var(--muted);font-weight:600;margin-bottom:2px}
+  .pr code,.hb code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+  </style>
+  <section id="vHelp" hidden>
+    <div class="help">
+      <div class="hb">
+        <h2>How this app works with Claude</h2>
+        <p>Job Tracker is an app inside Claude. Your jobs, form answers, follow-ups and connections are saved with it on claude.ai, and only you can see them. Claude can read and update the same data from any chat, so most of the work can be done just by asking.</p>
+        <p>Tip: paste this app's link into a new chat so Claude knows which tracker to use: <code id="appLink">this page's link</code> <button class="btn sm" id="copyLink">Copy link</button></p>
+      </div>
+      <div class="hb">
+        <h2>Getting started</h2>
+        <ol>
+          <li><b>Open the app</b> while signed in to Claude, on the web or in the Claude desktop app.</li>
+          <li><b>Add your jobs.</b> Click <b>+ Add job</b>, or ask Claude to add them for you (see the prompts below). If you already keep a tracker sheet in Claude, use the <b>Data</b> tab to import it.</li>
+          <li><b>Tell Claude about yourself once:</b> your resume, target roles, locations, pay floor and work authorization. Claude uses this to score jobs, tailor resumes and answer application questions.</li>
+          <li><b>Install it as a desktop app</b> (optional): in the Claude desktop app, click <b>Install as app</b> in the header, then <b>Turn on reminders</b> to get a daily notification for due follow-ups.</li>
+          <li><b>Every day:</b> check the banner for due follow-ups, filter by <b>Resume ready</b> to see what to apply to next, and change a job's status as soon as you submit it.</li>
+        </ol>
+      </div>
+      <div class="hb">
+        <h2>Prompts to use with Claude</h2>
+        <p>Copy one, fill in the brackets, and send it in a chat with Claude.</p>
+        <div class="pr" id="prompts"></div>
+      </div>
+      <div class="hb">
+        <h2>Good to know</h2>
+        <ul>
+          <li>Claude never submits an application, creates an account or answers self-identification questions for you. It fills forms up to the Submit button, and you submit.</li>
+          <li>Change statuses here, in one place, so the list, the board and your follow-ups stay in sync.</li>
+          <li>Click a job to see everything about it: resume version, next step, saved answers with Copy buttons, your connections there, and your notes.</li>
+          <li>Saved answers appear in a job's panel automatically when Claude writes them for that job's form.</li>
+        </ul>
+      </div>
+    </div>
   </section>
 
   <section id="vData" hidden>
@@ -372,7 +417,7 @@ async function runImport(){
 }
 
 // ---------- render ----------
-function render(){renderPipe();renderBanner();deskTick();if(S.view==="list")renderList();if(S.view==="board")renderBoard();if(S.view==="fu")renderFu();if(S.view==="conn")renderConn();if(S.sel)renderDrawer();}
+function render(){renderPipe();renderBanner();deskTick();if(S.view==="list")renderList();if(S.view==="board")renderBoard();if(S.view==="fu")renderFu();if(S.view==="conn")renderConn();if(S.view==="help")renderHelp();if(S.sel)renderDrawer();}
 function renderPipe(){const p=$("#pipe");p.replaceChildren();const tot=S.apps.length||1;
   for(const [name,sts,color] of STAGES){const n=S.apps.filter(a=>sts.includes(a.status)).length;
     const b=el("button",{class:"stage"+(S.stage===name?" on":""),title:"Filter: "+name,onclick:()=>{S.stage=S.stage===name?null:name;S.F.statuses=[];saveF();S.limit=150;if(S.view!=="list")setView("list");else render();}},
@@ -388,7 +433,7 @@ function sub(a){return[a.location,a.pay,a.resume&&("Resume "+a.resume),a.found&&
 function renderList(){
   const L=$("#list");
   if(!S.db)return;
-  if(!S.apps.length){L.replaceChildren(el("div",{class:"empty"},el("p",{text:"No jobs in the app yet."}),el("button",{class:"btn pri",onclick:()=>setView("data")},"Import from your tracker sheet")));$("#count").textContent="";return;}
+  if(!S.apps.length){L.replaceChildren(el("div",{class:"empty"},el("p",{text:"No jobs in the app yet."}),el("div",{style:"display:flex;gap:8px;justify-content:center;flex-wrap:wrap"},el("button",{class:"btn pri",onclick:()=>$("#addJob").click()},"+ Add your first job"),el("button",{class:"btn",onclick:()=>setView("help")},"How to get started"))));$("#count").textContent="";return;}
   const q=S.q.trim().toLowerCase();const st=S.stage?STAGES.find(g=>g[0]===S.stage)[1]:null;
   renderFilterUI();
   const arr=sorted(S.apps.filter(a=>(!st||st.includes(a.status))&&passF(a)&&matchQ(a,q)));
@@ -593,9 +638,28 @@ async function remindDue(force){if(!DESK||!S.ready.contacts||!S.apps.length)retu
     await DESK.notification.show({body:n+(n===1?" follow-up is":" follow-ups are")+" due today"+(names.length?": "+names.join(", ")+(n>names.length?" and more":""):"")+"."});
     lsSet(key,today());}catch(e){}}
 
+// ---------- help ----------
+const PROMPTS=[
+ ["Add jobs","Add these jobs to my Job Tracker app, with a fit score for each based on my resume: [paste job links]"],
+ ["Process a batch","Here are new job links: [paste links]. Screen them for my level and visa sponsorship, score each, tailor a one-page resume for the good ones, and add them all to my Job Tracker app."],
+ ["Fill an application","Fill this application for me up to the Submit button, using my tailored resume: [job application link]. Save any written answers to that job in my Job Tracker app."],
+ ["Answer form questions","Write answers for these questions on my [company] application, then save them to that job in my Job Tracker app: [paste questions]"],
+ ["Update status","In my Job Tracker app, mark [company / role] as Submitted."],
+ ["Check connections","Who are my LinkedIn connections at [company]? Add them to the job's connections in my Job Tracker app, and draft a referral message for the best one."],
+ ["Follow-ups due","What follow-ups are due in my Job Tracker app today? Draft a short message for each."],
+ ["Log a message I sent","I just messaged [name] at [company] on LinkedIn about [role]. Add them to Follow-ups in my Job Tracker app with a reminder in 5 days."],
+ ["Weekly review","Review my Job Tracker app for the last 7 days: how many I applied to, replies, interviews, and what to focus on next week."],
+ ["Interview prep","I have an interview with [company] for [role] on [date]. Use the job's details in my Job Tracker app and help me prepare."]];
+function renderHelp(){const P=$("#prompts");if(P.childElementCount)return;
+  for(const [t,txt] of PROMPTS)P.append(el("div",{class:"p"},el("div",null,el("b",{text:t}),el("span",{text:txt})),
+    el("button",{class:"btn sm",onclick:()=>{(navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast("Prompt copied"),()=>toast("Copy blocked — select the text"));}},"Copy")));}
+const APP_URL="https://claude.ai/artifact/EfWwx5aN2pL5dntfwrV7WF";
+$("#appLink").textContent=APP_URL;
+$("#copyLink").addEventListener("click",()=>{(navigator.clipboard?navigator.clipboard.writeText(APP_URL):Promise.reject()).then(()=>toast("Link copied"),()=>toast("Copy blocked — select the text"));});
+
 // ---------- wiring ----------
 function setView(v){S.view=v;document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on",t.dataset.view===v));
-  $("#vList").hidden=v!=="list";$("#vBoard").hidden=v!=="board";$("#vFu").hidden=v!=="fu";$("#vConn").hidden=v!=="conn";$("#vData").hidden=v!=="data";render();}
+  $("#vList").hidden=v!=="list";$("#vBoard").hidden=v!=="board";$("#vFu").hidden=v!=="fu";$("#vConn").hidden=v!=="conn";$("#vHelp").hidden=v!=="help";$("#vData").hidden=v!=="data";render();}
 document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click",()=>setView(t.dataset.view)));
 $("#q").addEventListener("input",e=>{S.q=e.target.value;S.limit=150;renderList();});
 $("#q2").addEventListener("input",renderBoard);

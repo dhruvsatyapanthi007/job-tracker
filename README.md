@@ -2,6 +2,43 @@
 
 A personal job-search tracker that runs as a Claude artifact on claude.ai.
 
+## Getting started (new users)
+
+### 1. Get your own copy
+Each person's copy has its own private data. To make yours:
+1. Download `index.html` from this repo.
+2. In a chat with Claude on claude.ai, attach the file and send:
+   > Publish this file as a new artifact called "Job Tracker". Declare these capabilities: `db` with owner-only read and write rules, `user`, and `desktop`. Then change `APP_URL` in the page to the new artifact's link and publish again.
+3. Open the link Claude gives you. That app is yours.
+
+The **Data → Import from sheet** button reads one specific Claude Sheet (`SHEET` in the code). If you keep a tracker sheet of your own, ask Claude to point `SHEET` at it and declare the `mcp` capability for the Claude Docs connector's `read` tool. Otherwise, add jobs by hand or ask Claude to add them.
+
+### 2. Tell Claude about yourself (once)
+Share your resume, target roles and level, locations, pay floor, work authorization or sponsorship needs, and any companies to avoid. Claude uses this to score jobs, tailor resumes and answer application questions.
+
+### 3. Work from chat
+Paste your app's link into a chat so Claude knows which tracker to use, then ask for what you need. Claude can read and update the app's data directly. The app's **Help** tab has these prompts with Copy buttons:
+
+| Task | Prompt |
+| --- | --- |
+| Add jobs | Add these jobs to my Job Tracker app, with a fit score for each based on my resume: [links] |
+| Process a batch | Here are new job links: [links]. Screen them for my level and visa sponsorship, score each, tailor a one-page resume for the good ones, and add them all to my Job Tracker app. |
+| Fill an application | Fill this application for me up to the Submit button, using my tailored resume: [link]. Save any written answers to that job in my Job Tracker app. |
+| Answer form questions | Write answers for these questions on my [company] application, then save them to that job in my Job Tracker app: [questions] |
+| Update status | In my Job Tracker app, mark [company / role] as Submitted. |
+| Check connections | Who are my LinkedIn connections at [company]? Add them to the job's connections in my Job Tracker app, and draft a referral message for the best one. |
+| Follow-ups due | What follow-ups are due in my Job Tracker app today? Draft a short message for each. |
+| Log a message | I just messaged [name] at [company] on LinkedIn about [role]. Add them to Follow-ups in my Job Tracker app with a reminder in 5 days. |
+| Weekly review | Review my Job Tracker app for the last 7 days: how many I applied to, replies, interviews, and what to focus on next week. |
+| Interview prep | I have an interview with [company] for [role] on [date]. Use the job's details in my Job Tracker app and help me prepare. |
+
+### 4. Daily routine
+- Handle the follow-ups in the banner or the **Follow-ups** tab.
+- Filter by **Resume ready** and sort by **Newest found** to pick what to apply to next.
+- Change a job's status as soon as you submit it, in the app only.
+
+Claude never submits applications, creates accounts or fills self-identification questions for you. It fills forms up to the Submit button, and you submit.
+
 ## Features
 
 - **Applications**: a ranked list or a pipeline board (To do → Submitted → Interviewing → Offer → Closed). Each job shows its fit score, company, linked role and status.
