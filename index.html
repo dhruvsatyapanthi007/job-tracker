@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Tracker</title>
+<meta name="claude:search" content="A personal job search tracker app. Applications appear as a ranked list or a pipeline board with fit score, company, linked role and status; clicking one opens an editable side panel with resume version, pay, location, next steps, saved application-form answers and notes. A follow-up queue lists people messaged for referrals with due dates and reminders. Similar to a CRM, Kanban board or applicant pipeline.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, precise work tool. IDEA: a recruiter's pipeline ledger.
+   PICTURE: the pipeline strip + the ranked list itself. COLOUR: white ground, ink, cobalt accent, status hues as small dots.
+   TYPE: Inter Tight titles, Inter body. LAYOUT: sticky header + pipeline, list/board, slide-over detail. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f7f7f5,#121316);--panel:light-dark(#ffffff,#1b1c20);--ink:light-dark(#16181d,#ecedf0);
+  --muted:light-dark(#6a6e78,#9a9ea8);--line:light-dark(#e6e6e2,#2c2e34);--soft:light-dark(#f1f1ee,#23252a);
+  --accent:light-dark(#2950e6,#8aa4ff);--accent-soft:light-dark(#e8edfd,#222a48);--warn:light-dark(#c2410c,#fb9a63);--warn-soft:light-dark(#fff1e8,#3a2416);
+  --r:12px;--sh:0 1px 2px rgba(16,18,24,.05),0 8px 24px rgba(16,18,24,.05)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 Inter,ui-sans-serif,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}button,select,input,textarea{font:inherit;color:inherit}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;letter-spacing:-.015em}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:7px 12px;cursor:pointer;font-weight:500;min-height:34px}
+.btn:hover{border-color:var(--muted)}.btn:focus-visible,.tab:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.sm{padding:3px 9px;font-size:12.5px;min-height:28px}
+.btn.ghost{border-color:transparent;background:none}
+[hidden]{display:none!important}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}
+</style>
+</head>
+<body>
+
+<style>
+header{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.hwrap{max-width:1320px;margin:0 auto;padding:14px 22px 0}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top h1{font-size:20px;margin:0;font-weight:700}
+.sync{color:var(--muted);font-size:12.5px}
+.grow{flex:1}
+.pipe{display:flex;gap:2px;margin:14px 0 0;border-radius:10px;overflow:hidden;background:var(--line)}
+.stage{flex:1;background:var(--panel);border:0;padding:9px 12px 8px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:2px;position:relative}
+.stage:hover{background:var(--soft)}
+.stage.on{background:var(--accent-soft)}
+.stage .n{font-family:"Inter Tight";font-size:22px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.stage .l{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.stage .bar{position:absolute;left:0;bottom:0;height:3px}
+.tabs{display:flex;gap:2px;margin-top:8px}
+.tab{border:0;background:none;padding:10px 12px;border-bottom:2px solid transparent;color:var(--muted);cursor:pointer;font-weight:600}
+.tab.on{color:var(--ink);border-color:var(--accent)}
+.badge{display:inline-block;min-width:19px;padding:0 6px;margin-left:6px;border-radius:10px;background:var(--warn);color:#fff;font-size:11px;line-height:19px;text-align:center}
+.badge.z{background:var(--soft);color:var(--muted)}
+@media(max-width:700px){.pipe{flex-wrap:wrap}.stage{flex:1 1 30%}.stage .n{font-size:18px}}
+</style>
+<header>
+  <div class="hwrap">
+    <div class="top">
+      <h1>Job search</h1>
+      <span class="sync" id="sync">Loading…</span>
+      <span class="grow"></span>
+      <button class="btn pri" id="addJob">+ Add job</button>
+    </div>
+    <div class="pipe" id="pipe"></div>
+    <div class="tabs">
+      <button class="tab on" data-view="list">Applications</button>
+      <button class="tab" data-view="board">Board</button>
+      <button class="tab" data-view="fu">Follow-ups<span class="badge z" id="fuBadge">0</span></button>
+      <button class="tab" data-view="data">Data</button>
+    </div>
+  </div>
+</header>
+
+<style>
+main{max-width:1320px;margin:0 auto;padding:16px 22px 80px}
+.banner{display:none;align-items:center;gap:10px;background:var(--warn-soft);color:var(--warn);border-radius:var(--r);padding:10px 14px;margin-bottom:14px;font-weight:600;cursor:pointer}
+.bar2{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.bar2 input[type=search]{flex:1 1 260px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);font-size:16px}
+.bar2 select{padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.count{color:var(--muted);font-size:13px}
+.fpanel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);padding:14px 16px;margin-bottom:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:14px 18px}
+.fpanel .fg2 h4{margin:0 0 6px;font-size:12px;color:var(--muted);font-weight:600}
+.fpanel select,.fpanel input[type=text]{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.fpanel label.ck{display:flex;align-items:center;gap:7px;font-size:13px;padding:2px 0;cursor:pointer}
+.fpanel .stl{max-height:170px;overflow:auto}
+.fpanel .foot{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--line);padding-top:10px}
+.fchips:empty{display:none}
+.fchips{display:flex;gap:6px;flex-wrap:wrap;margin:-2px 0 12px}
+.fchip{display:inline-flex;align-items:center;gap:6px;background:var(--accent-soft);color:var(--accent);border:0;border-radius:999px;padding:4px 10px;font-size:12.5px;font-weight:600;cursor:pointer}
+.fchip:hover{text-decoration:line-through}
+.list{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);overflow:hidden}
+.row{display:grid;grid-template-columns:46px minmax(0,1fr) 170px;gap:14px;align-items:center;padding:11px 16px;border-top:1px solid var(--line);cursor:pointer}
+.row:first-child{border-top:0}.row:hover{background:var(--soft)}
+.row.sel{background:var(--accent-soft)}
+.sc{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-family:"Inter Tight";font-weight:700;font-size:13.5px;font-variant-numeric:tabular-nums}
+.sc.none{color:var(--muted);background:var(--soft)}
+.t1{display:flex;align-items:baseline;gap:8px;min-width:0}
+.co{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.ro{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ro a{text-decoration:none;color:var(--accent)}.ro a:hover{text-decoration:underline}
+.t2{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.tag{font-size:10.5px;font-weight:700;color:var(--accent);background:var(--accent-soft);padding:1px 6px;border-radius:5px;margin-left:6px;letter-spacing:.02em}
+.st{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:500;white-space:nowrap}
+.empty{padding:46px 20px;text-align:center;color:var(--muted)}
+.more{display:block;width:100%;border:0;border-top:1px solid var(--line);background:none;padding:12px;cursor:pointer;color:var(--accent);font-weight:600}
+@media(max-width:640px){.row{grid-template-columns:40px minmax(0,1fr);}.row .st{grid-column:2}.co{max-width:none}.t1{flex-wrap:wrap;gap:0 8px}}
+/* board */
+.board{display:grid;grid-template-columns:repeat(5,minmax(240px,1fr));gap:12px;overflow-x:auto;padding-bottom:8px}
+.col{background:var(--soft);border-radius:var(--r);padding:10px;display:flex;flex-direction:column;gap:8px;min-height:120px}
+.col h3{font-size:13px;margin:2px 4px 4px;display:flex;align-items:center;gap:8px}
+.col h3 span{color:var(--muted);font-weight:500}
+.bc{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:2px 10px}
+.bc:hover{border-color:var(--muted)}
+.bc .co{max-width:none;font-size:13.5px}.bc .ro{font-size:13px;grid-column:1}.bc .s{grid-row:1/3;grid-column:2;font-family:"Inter Tight";font-weight:700;font-size:13px;color:var(--muted);align-self:center}
+.bc .t2{grid-column:1/3}
+</style>
+<main>
+  <div class="banner" id="banner"></div>
+
+  <section id="vList">
+    <div class="bar2">
+      <input type="search" id="q" placeholder="Search company, role, location, resume, notes…">
+      <button class="btn" id="fBtn" aria-expanded="false">Filters<span class="badge z" id="fCount" hidden>0</span></button>
+      <select id="sort" aria-label="Sort"><option value="found">Newest found</option><option value="score">Highest score</option><option value="updated">Recently updated</option><option value="company">Company A–Z</option></select>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="fpanel" id="fPanel" hidden></div>
+    <div class="fchips" id="fChips"></div>
+    <div class="list" id="list"><div class="empty">Loading…</div></div>
+  </section>
+
+  <section id="vBoard" hidden>
+    <div class="bar2"><input type="search" id="q2" placeholder="Filter the board…"></div>
+    <div class="board" id="board"></div>
+  </section>
+
+  <style>
+  .fg{margin-bottom:24px}.fg h2{font-size:14px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:13px 15px;box-shadow:var(--sh);display:flex;flex-direction:column;gap:5px}
+  .card.late{border-color:color-mix(in srgb,var(--warn) 60%,var(--line))}
+  .card .nm{font-weight:650}.card .nm a{color:var(--accent);text-decoration:none}
+  .meta{color:var(--muted);font-size:12.5px}.note{font-size:13px;white-space:pre-wrap}
+  .when{font-size:12.5px;font-weight:600}.when.late{color:var(--warn)}
+  .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.acts select{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:3px 6px;font-size:12.5px}
+  </style>
+  <section id="vFu" hidden>
+    <div class="bar2"><button class="btn pri" id="addContact">+ Add follow-up</button><span class="count">People you've messaged for referrals, and recruiters you're waiting on.</span></div>
+    <div id="fu"></div>
+  </section>
+
+  <style>
+  .datab{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:22px;max-width:720px;box-shadow:var(--sh)}
+  .datab h2{margin:0 0 6px;font-size:18px}.datab p{color:var(--muted);margin:0 0 14px}
+  .prog{height:8px;background:var(--soft);border-radius:4px;overflow:hidden;margin:12px 0 6px}.prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  </style>
+  <section id="vData" hidden>
+    <div class="datab">
+      <h2>Import from the tracker sheet</h2>
+      <p>Copies rows from the Applications tab that aren't in the app yet. Jobs already here are left exactly as they are, so it's safe to run again.</p>
+      <button class="btn pri" id="importBtn">Import from sheet</button>
+      <div class="prog" id="prog" hidden><i></i></div>
+      <div class="count" id="importMsg"></div>
+    </div>
+  </section>
+</main>
+
+<style>
+.scrim{position:fixed;inset:0;background:rgba(10,12,18,.28);z-index:30;opacity:0;pointer-events:none;transition:opacity .15s}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--panel);z-index:31;border-left:1px solid var(--line);box-shadow:-12px 0 40px rgba(0,0,0,.12);transform:translateX(100%);transition:transform .2s ease;display:flex;flex-direction:column}
+.drawer.on{transform:none}
+.dh{padding:18px 22px 14px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+.dh h2{margin:0;font-size:19px;line-height:1.25}.dh h2 a{color:var(--accent);text-decoration:none}.dh h2 a:hover{text-decoration:underline}
+.dh .sub{color:var(--muted);font-weight:500;margin-top:2px}
+.db{padding:16px 22px 40px;overflow:auto;flex:1}
+.x{border:0;background:none;font-size:24px;line-height:1;cursor:pointer;color:var(--muted);padding:2px 6px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.f label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px;font-weight:500}
+.f input,.f select,.f textarea,.txt{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:14px}
+.f.wide{grid-column:1/-1}
+.txt{min-height:84px;resize:vertical;line-height:1.45}
+.sec{margin-top:22px}.sec h3{font-size:13px;margin:0 0 10px;color:var(--muted);font-weight:600;display:flex;gap:8px;align-items:center}
+.qa{border:1px solid var(--line);border-radius:10px;padding:11px 13px;margin-bottom:9px;background:var(--bg)}
+.qa .q{font-weight:600;display:flex;gap:8px;align-items:flex-start;margin-bottom:5px}.qa .q span{flex:1}
+.qa .a{white-space:pre-wrap;font-size:13.5px}
+.dfoot{display:flex;justify-content:space-between;align-items:center;margin-top:26px;color:var(--muted);font-size:12px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:9px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60}
+.toast.on{opacity:1}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);width:min(560px,94vw);padding:20px}
+dialog::backdrop{background:rgba(10,12,18,.35)}
+dialog h3{margin:0 0 12px}
+.dlgb{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+@media(max-width:520px){.fields{grid-template-columns:1fr}}
+</style>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Application details"></aside>
+
+<dialog id="dlg"><form id="dlgForm"></form></dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+"use strict";
+const SHEET={server:"Claude Docs",project:"07365caa-b0c9-468d-afdf-f8091535f01e",node:"5c7690ed-92c7"};
+const ST={"Not started":"#9ca3af","Resume ready":"#3b82f6","Needs your action":"#f97316","Form filled":"#eab308","Unknown":"#c026d3",
+  "Submitted":"#16a34a","Interviewing":"#7c3aed","Offer":"#0d9488","Rejected":"#dc2626","Skipped":"#a8a29e","Closed":"#d4d4d0"};
+const STATUSES=Object.keys(ST);
+const STAGES=[["To do",["Not started","Resume ready","Needs your action","Form filled","Unknown"],"#f59e0b"],["Submitted",["Submitted"],"#16a34a"],
+  ["Interviewing",["Interviewing"],"#7c3aed"],["Offer",["Offer"],"#0d9488"],["Closed",["Rejected","Closed","Skipped"],"#a8a29e"]];
+const CST=["To send","Sent – waiting","Replied","Referred","No reply","Done"];
+const FIELDS=[["company","Company"],["role","Role"],["link","Job link (https://…)","wide"],["status","Status"],["score","Score (0–100)"],["resume","Resume version"],
+  ["referral","Referral"],["location","Location"],["pay","Pay"],["found","Found","date"],["followUpOn","Follow up on","date"],["batch","Batch"]];
+
+const $=s=>document.querySelector(s);
+const el=(t,p,...k)=>{const n=document.createElement(t);if(p)for(const a in p){const v=p[a];if(v==null||v===false)continue;if(a==="class")n.className=v;else if(a==="text")n.textContent=v;else if(a.startsWith("on"))n.addEventListener(a.slice(2),v);else n.setAttribute(a,v===true?"":v);}for(const c of k.flat())if(c!=null&&c!==false)n.append(c instanceof Node?c:document.createTextNode(String(c)));return n;};
+const safe=u=>typeof u==="string"&&/^https:\/\//i.test(u.trim())?u.trim():null;
+const pad=n=>String(n).padStart(2,"0");
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());};
+const addDays=(iso,n)=>{const [y,m,d]=iso.split("-").map(Number);const t=new Date(y,m-1,d+n);return t.getFullYear()+"-"+pad(t.getMonth()+1)+"-"+pad(t.getDate());};
+const fmt=iso=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(iso||""))return iso||"";const [y,m,d]=iso.split("-").map(Number);return new Date(y,m-1,d).toLocaleDateString(undefined,{month:"short",day:"numeric"});};
+const isDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||"");
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("on"),1800);}
+function fnv(s){let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}return h.toString(16);}
+function normLink(u){if(!u)return"";let s=String(u).trim().toLowerCase();const tok=s.match(/[?&]token=(\d+)/),f=s.match(/[?&]for=([a-z0-9_-]+)/);if(tok)return(f?f[1]:"gh")+"/"+tok[1];return s.replace(/^https?:\/\//,"").replace(/^www\./,"").replace(/[?#].*$/,"").replace(/\/(application|apply)\/?$/,"").replace(/\/+$/,"");}
+const keyFor=(link,company,role)=>fnv((normLink(link)||(company+"|"+role)).toLowerCase());
+function emptyF(){return{statuses:[],company:"",batch:"",work:"",minScore:0,foundDays:0,flags:[]};}
+function lsGet(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}}
+function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+const stageOf=s=>STAGES.find(g=>g[1].includes(s))||STAGES[0];
+
+const S={apps:[],extras:{},qa:[],contacts:[],db:null,ready:{apps:false,contacts:false},view:"list",q:"",sort:(lsGet("jt.sort")||"found"),F:Object.assign(emptyF(),lsGet("jt.filters")||{}),stage:null,sel:null,limit:150};
+
+// ---------- data ----------
+async function init(){
+  let db=null;try{db=await window.claude.use("db");}catch(e){}
+  if(!db){$("#sync").textContent="Saved data isn't available in this view";$("#list").replaceChildren(el("div",{class:"empty",text:"Open this app on claude.ai while signed in to see your applications."}));return;}
+  S.db=db;
+  const tm=setTimeout(()=>{if(!S.ready.apps)$("#sync").textContent="Still loading… (slow connection)";},10000);
+  db.collection("apps").onSnapshot(sn=>{clearTimeout(tm);S.apps=sn.docs.map(d=>Object.assign({id:d.id},d.data()));S.ready.apps=!sn.metadata||!sn.metadata.fromCache||S.apps.length>0;
+    $("#sync").textContent=S.apps.length?S.apps.length+" jobs":"";render();},e=>{$("#sync").textContent="Couldn't load jobs";});
+  db.collection("extras").onSnapshot(sn=>{const m={};sn.docs.forEach(d=>m[d.id]=d.data());S.extras=m;},()=>{});
+  db.collection("qa").onSnapshot(sn=>{S.qa=sn.docs.map(d=>Object.assign({id:d.id},d.data()));render();},()=>{});
+  db.collection("contacts").onSnapshot(sn=>{S.contacts=sn.docs.map(d=>Object.assign({id:d.id},d.data()));S.ready.contacts=true;render();},()=>{});
+}
+const saving={};
+async function patchApp(id,patch){
+  if(!S.db)return;const a=S.apps.find(x=>x.id===id);if(a)Object.assign(a,patch);
+  patch=Object.assign({},patch,{updatedAt:new Date().toISOString()});
+  const prev=saving[id]||Promise.resolve();
+  saving[id]=prev.then(()=>S.db.doc("apps/"+id).update(patch)).catch(()=>toast("Couldn't save — try again"));
+  await saving[id];
+}
+async function createApp(d){
+  const id=keyFor(d.link,d.company,d.role);
+  if(S.apps.some(a=>a.id===id)){toast("That job is already in the list");openDrawer(id);return;}
+  const now=new Date().toISOString();
+  try{await S.db.doc("apps/"+id).set(Object.assign({status:"Not started",createdAt:now,updatedAt:now},d));toast("Job added");openDrawer(id);}catch(e){toast("Couldn't save — try again");}
+}
+async function saveContact(id,d){
+  if(!S.db)return;const ref=id?S.db.doc("contacts/"+id):S.db.collection("contacts").doc("c"+Date.now().toString(36));
+  try{await ref.set(Object.assign({},d,{updatedAt:new Date().toISOString()}));}catch(e){toast("Couldn't save — try again");}
+}
+async function addQa(a,q,ans){
+  const own=S.qa.find(d=>d.id==="u"+a.id);const items=own?(own.items||[]).slice():[];items.push({q,a:ans});
+  try{await S.db.doc("qa/u"+a.id).set({company:a.company,role:a.role,match:[a.id],items,updatedAt:new Date().toISOString()});toast("Answer saved");}catch(e){toast("Couldn't save — try again");}
+}
+function qaFor(a){const link=(a.link||"").toLowerCase(),nl=normLink(a.link);const out=[];
+  for(const d of S.qa){const m=Array.isArray(d.match)?d.match:[];let hit=m.some(t=>{t=String(t||"").toLowerCase();return t&&(t===a.id||t===nl||link.includes(t));});
+    if(!hit&&d.company&&d.role)hit=d.company.toLowerCase()===String(a.company||"").toLowerCase()&&d.role.toLowerCase()===String(a.role||"").toLowerCase();
+    if(hit)out.push(d);}return out;}
+
+// ---------- import ----------
+function cellText(v){if(v==null)return"";if(typeof v==="number")return String(v);if(typeof v==="string")return v;if(v.date)return String(v.date);if(v.markdown)return String(v.markdown);if(v.text)return String(v.text);return"";}
+function findRows(o,d){d=d||0;if(o==null||d>6)return null;if(typeof o==="string"){try{return findRows(JSON.parse(o),d+1);}catch(e){return null;}}
+  if(Array.isArray(o)){for(const x of o){const r=findRows(x,d+1);if(r)return r;}return null;}
+  if(typeof o==="object"){if(o.rows&&typeof o.rows==="object"&&!Array.isArray(o.rows))return o.rows;for(const k of["payload","value","structuredContent","content","text","result"])if(k in o){const r=findRows(o[k],d+1);if(r)return r;}}return null;}
+async function runImport(){
+  const btn=$("#importBtn"),msg=$("#importMsg"),prog=$("#prog");btn.disabled=true;msg.textContent="Reading the sheet…";
+  let mcp=null;try{mcp=await window.claude.use("mcp");}catch(e){}
+  if(!mcp){msg.textContent="This view can't reach the sheet. Open the app on claude.ai and allow the Claude Docs connection.";btn.disabled=false;return;}
+  let rows;try{const r=await mcp.callTool(SHEET.server,"read",{ref:{object:"node",id:SHEET.node},container:{kind:"project",id:SHEET.project},engine:"workbook",payload:{kind:"readCells",sheet:"Applications",range:"A1:M2000"}});rows=findRows(r);if(!rows)throw new Error("shape");}
+  catch(e){msg.textContent="Couldn't read the sheet ("+((e&&(e.code||e.message))||"error")+"). Try again.";btn.disabled=false;return;}
+  const have=new Set(S.apps.map(a=>a.id)),todo=[];
+  for(const n of Object.keys(rows).map(Number).sort((a,b)=>a-b)){if(n===1)continue;const c=rows[n]||[];const company=cellText(c[0]).trim(),role=cellText(c[1]).trim();if(!company&&!role)continue;
+    const link=cellText(c[10]).trim();const id=keyFor(link,company,role);if(have.has(id))continue;have.add(id);
+    let sc=parseFloat(cellText(c[11]).replace("%",""));if(sc>0&&sc<=1)sc=Math.round(sc*100);
+    const x=S.extras[id]||{};
+    const d={company,role,link,status:x.status||cellText(c[2]).trim()||"Not started",referral:cellText(c[3]).trim(),followUpOn:x.followUpOn||cellText(c[4]).trim(),nextStep:cellText(c[5]).trim(),
+      resume:cellText(c[6]).trim(),location:cellText(c[7]).trim(),pay:cellText(c[8]).trim(),found:cellText(c[9]).trim(),score:isNaN(sc)?null:sc,batch:cellText(c[12]).trim(),notes:x.notes||"",source:"Sheet row "+n};
+    todo.push([id,d]);}
+  if(!todo.length){msg.textContent="Everything in the sheet is already in the app.";btn.disabled=false;return;}
+  prog.hidden=false;let done=0,fail=0;const now=new Date().toISOString();
+  for(const [id,d] of todo){let ok=false;for(let t=0;t<3&&!ok;t++){try{await S.db.doc("apps/"+id).set(Object.assign(d,{createdAt:now,updatedAt:now}));ok=true;}catch(e){await new Promise(r=>setTimeout(r,2000*(t+1)));}}
+    ok?done++:fail++;prog.firstChild.style.width=((done+fail)/todo.length*100)+"%";msg.textContent="Imported "+done+" of "+todo.length+(fail?" ("+fail+" failed)":"")+"…";await new Promise(r=>setTimeout(r,90));}
+  msg.textContent="Done: imported "+done+" jobs"+(fail?", "+fail+" failed — run it again to retry them":"")+".";btn.disabled=false;
+}
+
+// ---------- render ----------
+function render(){renderPipe();renderBanner();if(S.view==="list")renderList();if(S.view==="board")renderBoard();if(S.view==="fu")renderFu();if(S.sel)renderDrawer();}
+function renderPipe(){const p=$("#pipe");p.replaceChildren();const tot=S.apps.length||1;
+  for(const [name,sts,color] of STAGES){const n=S.apps.filter(a=>sts.includes(a.status)).length;
+    const b=el("button",{class:"stage"+(S.stage===name?" on":""),title:"Filter: "+name,onclick:()=>{S.stage=S.stage===name?null:name;S.F.statuses=[];saveF();S.limit=150;if(S.view!=="list")setView("list");else render();}},
+      el("span",{class:"n",text:n}),el("span",{class:"l"},el("span",{class:"dot",style:"background:"+color}),name),el("i",{class:"bar",style:"background:"+color+";width:"+(n/tot*100)+"%"}));p.append(b);}}
+function matchQ(a,q){return!q||[a.company,a.role,a.location,a.resume,a.batch,a.nextStep,a.notes,a.status,a.referral].join(" ").toLowerCase().includes(q);}
+function sorted(arr){const s=S.sort;return arr.sort((x,y)=>s==="company"?String(x.company).localeCompare(y.company):s==="found"?String(y.found||"").localeCompare(x.found||"")||((y.score??-1)-(x.score??-1)):s==="updated"?String(y.updatedAt||"").localeCompare(x.updatedAt||""):((y.score??-1)-(x.score??-1))||String(y.found||"").localeCompare(x.found||""));}
+function scoreEl(v,cls){const b=el("div",{class:cls||"sc"});if(v==null||v===""){b.classList.add("none");b.textContent="–";return b;}
+  const h=v>=80?150:v>=65?95:v>=50?40:8;b.textContent=Math.round(v);b.style.background="hsla("+h+",70%,45%,.14)";b.style.color="hsl("+h+",55%,"+(dark()?"68%":"30%")+")";return b;}
+function dark(){const t=document.documentElement.dataset.theme;return t?t==="dark":matchMedia("(prefers-color-scheme:dark)").matches;}
+function roleLink(a){const u=safe(a.link);return u?el("a",{href:u,target:"_blank",rel:"noopener noreferrer",title:"Open job posting",onclick:e=>e.stopPropagation(),text:a.role||"(no title)"}):el("span",{text:a.role||"(no title)"});}
+function status(s){return el("span",{class:"st"},el("span",{class:"dot",style:"background:"+(ST[s]||"#9ca3af")}),s||"Not started");}
+function sub(a){return[a.location,a.pay,a.resume&&("Resume "+a.resume),a.found&&("Found "+fmt(a.found))].filter(Boolean).join(" · ");}
+function renderList(){
+  const L=$("#list");
+  if(!S.db)return;
+  if(!S.apps.length){L.replaceChildren(el("div",{class:"empty"},el("p",{text:"No jobs in the app yet."}),el("button",{class:"btn pri",onclick:()=>setView("data")},"Import from your tracker sheet")));$("#count").textContent="";return;}
+  const q=S.q.trim().toLowerCase();const st=S.stage?STAGES.find(g=>g[0]===S.stage)[1]:null;
+  renderFilterUI();
+  const arr=sorted(S.apps.filter(a=>(!st||st.includes(a.status))&&passF(a)&&matchQ(a,q)));
+  $("#count").textContent=arr.length+(arr.length===1?" job":" jobs")+(S.stage?" · "+S.stage:"");
+  const f=document.createDocumentFragment();
+  if(!arr.length)f.append(el("div",{class:"empty",text:"Nothing matches."}));
+  for(const a of arr.slice(0,S.limit)){const hasQa=qaFor(a).some(d=>(d.items||[]).length);
+    f.append(el("div",{class:"row"+(S.sel===a.id?" sel":""),tabindex:"0",onclick:()=>openDrawer(a.id),onkeydown:e=>{if(e.key==="Enter")openDrawer(a.id);}},
+      scoreEl(a.score),
+      el("div",null,el("div",{class:"t1"},el("span",{class:"co",text:a.company}),el("span",{class:"ro"},roleLink(a)),hasQa?el("span",{class:"tag",text:"Q&A"}):null),el("div",{class:"t2",text:sub(a)})),
+      status(a.status)));}
+  if(arr.length>S.limit)f.append(el("button",{class:"more",onclick:()=>{S.limit+=200;renderList();}},"Show "+Math.min(200,arr.length-S.limit)+" more"));
+  L.replaceChildren(f);
+}
+const WORK=["Remote","Hybrid","Onsite"];
+const FLAGS=[["referral","Has a referral"],["qa","Has saved answers"],["fu","Has a follow-up date"],["noresume","No resume yet"],["notes","Has my notes"]];
+function workOf(a){const t=(a.location||"").toLowerCase();if(/remote/.test(t))return"Remote";if(/hybrid/.test(t))return"Hybrid";if(/onsite|on-site|in office/.test(t))return"Onsite";return"";}
+function daysAgo(iso){if(!isDate(iso))return 1e9;const [y,m,d]=iso.split("-").map(Number);return Math.round((new Date().setHours(12,0,0,0)-new Date(y,m-1,d,12))/864e5);}
+function passF(a){const F=S.F;
+  if(F.statuses.length&&!F.statuses.includes(a.status))return false;
+  if(F.company&&a.company!==F.company)return false;
+  if(F.batch&&(a.batch||"(none)")!==F.batch)return false;
+  if(F.work&&workOf(a)!==F.work)return false;
+  if(F.minScore&&!(Number(a.score)>=F.minScore))return false;
+  if(F.foundDays&&!(daysAgo(a.found)<=F.foundDays))return false;
+  for(const f of F.flags){
+    if(f==="referral"&&!(a.referral&&!/^(to ask|no reply)?$/i.test(a.referral.trim())))return false;
+    if(f==="qa"&&!qaFor(a).some(d=>(d.items||[]).length))return false;
+    if(f==="fu"&&!isDate(a.followUpOn))return false;
+    if(f==="noresume"&&a.resume)return false;
+    if(f==="notes"&&!(a.notes||"").trim())return false;}
+  return true;}
+function activeF(){const F=S.F,out=[];
+  F.statuses.forEach(x=>out.push([x,()=>{F.statuses=F.statuses.filter(y=>y!==x);}]));
+  if(F.company)out.push(["Company: "+F.company,()=>F.company=""]);
+  if(F.batch)out.push(["Batch: "+F.batch,()=>F.batch=""]);
+  if(F.work)out.push([F.work,()=>F.work=""]);
+  if(F.minScore)out.push(["Score "+F.minScore+"+",()=>F.minScore=0]);
+  if(F.foundDays)out.push(["Found in last "+F.foundDays+" days",()=>F.foundDays=0]);
+  F.flags.forEach(f=>out.push([(FLAGS.find(x=>x[0]===f)||[,f])[1],()=>{F.flags=F.flags.filter(y=>y!==f);}]));
+  return out;}
+function saveF(){lsSet("jt.filters",S.F);}
+function changedF(){saveF();S.limit=150;renderList();if(!$("#fPanel").hidden)buildPanel();}
+function renderFilterUI(){const act=activeF(),c=$("#fCount");c.hidden=!act.length;c.textContent=act.length;
+  const box=$("#fChips");box.replaceChildren(...act.map(([label,off])=>el("button",{class:"fchip",title:"Remove filter",onclick:()=>{off();changedF();}},label," ×")));
+  if(act.length>1)box.append(el("button",{class:"btn sm ghost",onclick:()=>{S.F=emptyF();changedF();}},"Clear all"));}
+function buildPanel(){const P=$("#fPanel"),F=S.F;
+  const cnt=k=>{const m={};S.apps.forEach(a=>{const v=k(a);if(v)m[v]=(m[v]||0)+1;});return m;};
+  const sc=cnt(a=>a.status),cc=cnt(a=>a.company),bc=cnt(a=>a.batch||"(none)"),wc=cnt(workOf);
+  const sel=(val,opts,on,any)=>{const x=el("select");x.append(el("option",{value:"",text:any}));opts.forEach(([v,t])=>x.append(el("option",{value:v,text:t})));x.value=String(val||"");x.addEventListener("change",()=>{on(x.value);changedF();});return x;};
+  const grp=(t,...k)=>el("div",{class:"fg2"},el("h4",{text:t}),...k);
+  const stl=el("div",{class:"stl"});STATUSES.filter(x=>sc[x]).forEach(x=>{const cb=el("input",{type:"checkbox"});cb.checked=F.statuses.includes(x);
+    cb.addEventListener("change",()=>{F.statuses=cb.checked?F.statuses.concat([x]):F.statuses.filter(y=>y!==x);if(cb.checked)S.stage=null;changedF();renderPipe();});
+    stl.append(el("label",{class:"ck"},cb,el("span",{class:"dot",style:"background:"+ST[x]}),x+" ("+sc[x]+")"));});
+  const flags=el("div");FLAGS.forEach(([k,t])=>{const cb=el("input",{type:"checkbox"});cb.checked=F.flags.includes(k);cb.addEventListener("change",()=>{F.flags=cb.checked?F.flags.concat([k]):F.flags.filter(y=>y!==k);changedF();});flags.append(el("label",{class:"ck"},cb,t));});
+  P.replaceChildren(
+    grp("Status",stl),
+    el("div",{style:"display:grid;gap:12px;align-content:start"},
+      grp("Company",sel(F.company,Object.keys(cc).sort((a,b)=>a.localeCompare(b)).map(k=>[k,k+" ("+cc[k]+")"]),v=>F.company=v,"Any company")),
+      grp("Batch",sel(F.batch,Object.keys(bc).sort().reverse().map(k=>[k,k+" ("+bc[k]+")"]),v=>F.batch=v,"Any batch")),
+      grp("Work type",sel(F.work,WORK.filter(w=>wc[w]).map(w=>[w,w+" ("+wc[w]+")"]),v=>F.work=v,"Any"))),
+    el("div",{style:"display:grid;gap:12px;align-content:start"},
+      grp("Fit score",sel(F.minScore||"",[["50","50+"],["65","65+"],["75","75+"],["85","85+"]],v=>F.minScore=Number(v)||0,"Any score")),
+      grp("Found",sel(F.foundDays||"",[["1","Today or yesterday"],["3","Last 3 days"],["7","Last 7 days"],["14","Last 14 days"],["30","Last 30 days"]],v=>F.foundDays=Number(v)||0,"Any time"))),
+    grp("Other",flags),
+    el("div",{class:"foot"},el("button",{class:"btn sm",onclick:()=>{S.F=emptyF();changedF();}},"Reset"),el("button",{class:"btn sm pri",onclick:togglePanel},"Done")));}
+function togglePanel(){const P=$("#fPanel"),open=P.hidden;P.hidden=!open;$("#fBtn").setAttribute("aria-expanded",String(open));if(open)buildPanel();}
+function renderBoard(){
+  const B=$("#board");const q=($("#q2").value||"").trim().toLowerCase();B.replaceChildren();
+  for(const [name,sts,color] of STAGES){const items=sorted(S.apps.filter(a=>sts.includes(a.status)&&matchQ(a,q)));
+    const col=el("div",{class:"col"},el("h3",null,el("span",{class:"dot",style:"background:"+color}),name,el("span",{text:items.length})));
+    for(const a of items.slice(0,60))col.append(el("div",{class:"bc",tabindex:"0",onclick:()=>openDrawer(a.id),onkeydown:e=>{if(e.key==="Enter")openDrawer(a.id);}},
+      el("div",{class:"co",text:a.company}),el("div",{class:"s",text:a.score!=null&&a.score!==""?Math.round(a.score):"–"}),el("div",{class:"ro"},roleLink(a)),
+      name==="To do"?el("div",{class:"t2"},status(a.status)):null));
+    if(items.length>60)col.append(el("div",{class:"count",style:"padding:4px",text:"+"+(items.length-60)+" more — use the list to see all"}));
+    B.append(col);}
+}
+
+// ---------- drawer ----------
+function openDrawer(id){S.sel=id;renderDrawer(true);$("#drawer").classList.add("on");$("#scrim").classList.add("on");if(S.view==="list")renderList();}
+function closeDrawer(){S.sel=null;$("#drawer").classList.remove("on");$("#scrim").classList.remove("on");if(S.view==="list")renderList();}
+$("#scrim").addEventListener("click",closeDrawer);
+function renderDrawer(force){
+  const D=$("#drawer");const a=S.apps.find(x=>x.id===S.sel);if(!a){closeDrawer();return;}
+  if(!force&&D.dataset.id===a.id&&D.contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+  const keepScroll=D.dataset.id===a.id?(D.querySelector(".db")||{}).scrollTop:0;D.dataset.id=a.id;
+  const fields=el("div",{class:"fields"});
+  for(const [k,label,kind] of FIELDS){let inp;
+    if(k==="status"){inp=el("select");STATUSES.forEach(s=>inp.append(el("option",{value:s,text:s})));inp.value=a.status||"Not started";}
+    else if(kind==="date"){inp=el("input",{type:isDate(a[k])||!a[k]?"date":"text"});inp.value=a[k]||"";}
+    else{inp=el("input",{type:k==="score"?"number":"text",min:k==="score"?"0":null,max:k==="score"?"100":null});inp.value=a[k]==null?"":a[k];}
+    inp.addEventListener("change",()=>{let v=inp.value.trim();if(k==="score")v=v===""?null:Math.max(0,Math.min(100,Number(v)));if(k==="link"&&v&&!safe(v)){toast("Links must start with https://");return;}patchApp(a.id,{[k]:v});toast(label.replace(/ \(.*\)/,"")+" saved");if(k==="status"||k==="role"||k==="link"||k==="company")render();});
+    fields.append(el("div",{class:"f"+(kind==="wide"?" wide":"")},el("label",{text:label}),inp));}
+  const area=(k,ph)=>{const t=el("textarea",{class:"txt",placeholder:ph});t.value=a[k]||"";let tm;t.addEventListener("input",()=>{clearTimeout(tm);tm=setTimeout(()=>{patchApp(a.id,{[k]:t.value});toast("Saved");},700);});return t;};
+  const qs=el("div",{class:"sec"},el("h3",null,"Application questions"));let any=false;
+  for(const d of qaFor(a))for(const it of(d.items||[])){any=true;
+    qs.append(el("div",{class:"qa"},el("div",{class:"q"},el("span",{text:it.q||""}),el("button",{class:"btn sm",onclick:()=>{(navigator.clipboard?navigator.clipboard.writeText(it.a||""):Promise.reject()).then(()=>toast("Copied"),()=>toast("Copy blocked — select the text"));}},"Copy")),el("div",{class:"a",text:it.a||""})));}
+  if(!any)qs.append(el("div",{class:"count",text:"No saved answers yet. Answers I write for this form will show up here."}));
+  const qi=el("input",{placeholder:"Question, e.g. Why us?"}),ai=el("textarea",{class:"txt",placeholder:"Answer"});
+  qs.append(el("details",{style:"margin-top:6px"},el("summary",{class:"count",style:"cursor:pointer",text:"Add an answer"}),el("div",{class:"f",style:"margin-top:8px;display:grid;gap:8px"},qi,ai,el("div",null,el("button",{class:"btn sm pri",onclick:()=>{if(qi.value.trim()&&ai.value.trim()){addQa(a,qi.value.trim(),ai.value.trim());qi.value="";ai.value="";}}},"Save answer")))));
+  const st=el("select",{class:"btn",style:"font-weight:600"});STATUSES.forEach(s=>st.append(el("option",{value:s,text:s})));st.value=a.status||"Not started";
+  st.addEventListener("change",()=>{patchApp(a.id,{status:st.value});toast("Status: "+st.value);render();});
+  D.replaceChildren(
+    el("div",{class:"dh"},scoreEl(a.score),el("div",{style:"flex:1"},el("h2",null,roleLink(a)),el("div",{class:"sub",text:a.company})),el("button",{class:"x",title:"Close (Esc)",onclick:closeDrawer},"×")),
+    el("div",{class:"db"},
+      el("div",{style:"display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap"},status(a.status),el("span",{class:"grow"}),st,safe(a.link)?el("a",{class:"btn",href:safe(a.link),target:"_blank",rel:"noopener noreferrer"},"Open posting ↗"):null),
+      el("div",{class:"sec",style:"margin-top:0"},el("h3",null,"Next step"),area("nextStep","What happens next")),
+      qs,
+      el("div",{class:"sec"},el("h3",null,"My notes"),area("notes","Your private notes")),
+      el("div",{class:"sec"},el("h3",null,"Details"),fields),
+      el("div",{class:"dfoot"},el("span",{text:(a.source?a.source+" · ":"")+(a.updatedAt?"Updated "+new Date(a.updatedAt).toLocaleString():"")}),
+        el("button",{class:"btn sm ghost",style:"color:var(--warn)",onclick:()=>confirmBox("Delete "+a.company+" — "+a.role+"?","This removes it from the app.",async()=>{try{await S.db.doc("apps/"+a.id).delete();closeDrawer();toast("Deleted");}catch(e){toast("Couldn't delete");}})},"Delete job"))));
+  if(keepScroll)D.querySelector(".db").scrollTop=keepScroll;
+}
+function confirmBox(title,body,ok){const f=$("#dlgForm");f.replaceChildren(el("h3",{text:title}),el("p",{class:"count",text:body}),el("div",{class:"dlgb"},el("button",{class:"btn",value:"cancel"},"Cancel"),el("button",{class:"btn pri",value:"ok",style:"background:var(--warn);border-color:var(--warn)"},"Delete")));
+  f.onsubmit=e=>{e.preventDefault();const v=e.submitter&&e.submitter.value;$("#dlg").close();if(v==="ok")ok();};$("#dlg").showModal();}
+
+// ---------- add job ----------
+$("#addJob").addEventListener("click",()=>{const f=$("#dlgForm");const g=el("div",{class:"fields"});const ins={};
+  for(const [k,label,kind] of FIELDS){let i;if(k==="status"){i=el("select");STATUSES.forEach(s=>i.append(el("option",{value:s,text:s})));}else i=el("input",{type:kind==="date"?"date":k==="score"?"number":"text"});if(k==="found")i.value=today();ins[k]=i;g.append(el("div",{class:"f"+(kind==="wide"?" wide":"")},el("label",{text:label}),i));}
+  f.replaceChildren(el("h3",{text:"Add a job"}),g,el("div",{class:"dlgb"},el("button",{class:"btn",value:"cancel",formnovalidate:true},"Cancel"),el("button",{class:"btn pri",value:"ok"},"Add job")));
+  f.onsubmit=e=>{e.preventDefault();const v=e.submitter&&e.submitter.value;if(v!=="ok"){$("#dlg").close();return;}const d={};for(const k in ins){let x=ins[k].value.trim();if(k==="score")x=x===""?null:Number(x);d[k]=x;}
+    if(!d.company||!d.role){toast("Company and role are required");return;}if(d.link&&!safe(d.link)){toast("Links must start with https://");return;}$("#dlg").close();createApp(d);};
+  $("#dlg").showModal();});
+
+// ---------- follow-ups ----------
+const openC=c=>!["Done","Referred"].includes(c.status);
+function dueCount(){const t=today();return S.contacts.filter(c=>openC(c)&&c.followUpOn&&c.followUpOn<=t).length+S.apps.filter(a=>isDate(a.followUpOn)&&a.followUpOn<=t&&!["Rejected","Closed","Skipped","Offer"].includes(a.status)).length;}
+function renderBanner(){const n=dueCount(),b=$("#banner"),g=$("#fuBadge");g.textContent=n;g.classList.toggle("z",!n);
+  if(n&&S.view!=="fu"){b.style.display="flex";b.replaceChildren(el("span",{class:"dot",style:"background:var(--warn)"}),n+(n===1?" follow-up is due":" follow-ups are due"),el("span",{class:"grow"}),el("span",{text:"Open queue →"}));b.onclick=()=>setView("fu");}else b.style.display="none";}
+function cCard(c){const t=today(),due=c.followUpOn&&c.followUpOn<=t,late=c.followUpOn&&c.followUpOn<t,u=safe(c.url);
+  const sel=el("select",{"aria-label":"Status"});CST.forEach(s=>sel.append(el("option",{value:s,text:s})));sel.value=c.status||"To send";
+  sel.addEventListener("change",()=>{const d=Object.assign({},c,{status:sel.value});delete d.id;saveContact(c.id,d);});
+  const bump=(days,what)=>el("button",{class:"btn sm",onclick:()=>{const d=Object.assign({},c);delete d.id;d.followUpOn=addDays(today(),days);if(what){d.history=(c.history||[]).concat([{on:today(),what}]);if(what==="Sent"){d.status="Sent – waiting";d.sentOn=d.sentOn||today();}}saveContact(c.id,d);toast("Next follow-up "+fmt(d.followUpOn));}},what?(what==="Sent"?"Mark sent · +5d":"Followed up · +7d"):"Snooze 3d");
+  return el("div",{class:"card"+(late?" late":"")},
+    el("div",{class:"nm"},u?el("a",{href:u,target:"_blank",rel:"noopener noreferrer",text:c.name}):c.name),
+    el("div",{class:"meta",text:[c.title,c.company].filter(Boolean).join(" · ")}),c.role?el("div",{class:"meta",text:"Re: "+c.role}):null,
+    el("div",{class:"when"+(due?" late":""),text:c.followUpOn?(due?(late?"Overdue since ":"Due today · ")+fmt(c.followUpOn):"Follow up "+fmt(c.followUpOn)):"No follow-up date"}),
+    c.sentOn?el("div",{class:"meta",text:"Sent "+fmt(c.sentOn)+(c.channel?" via "+c.channel:"")}):null,c.note?el("div",{class:"note",text:c.note}):null,
+    el("div",{class:"acts"},sel,(c.status||"To send")==="To send"?bump(5,"Sent"):bump(7,"Followed up"),bump(3,null),el("button",{class:"btn sm",onclick:()=>contactDlg(c)},"Edit")));}
+function aCard(a){const t=today(),due=a.followUpOn<=t;return el("div",{class:"card"+(a.followUpOn<t?" late":"")},el("div",{class:"nm"},roleLink(a)),el("div",{class:"meta",text:a.company+" · "+a.status}),
+  el("div",{class:"when"+(due?" late":""),text:(due?"Was due ":"Follow up ")+fmt(a.followUpOn)}),a.nextStep?el("div",{class:"note",text:a.nextStep.length>200?a.nextStep.slice(0,200)+"…":a.nextStep}):null,
+  el("div",{class:"acts"},el("button",{class:"btn sm",onclick:()=>{patchApp(a.id,{followUpOn:""});toast("Cleared");render();}},"Done"),el("button",{class:"btn sm",onclick:()=>{patchApp(a.id,{followUpOn:addDays(today(),7)});toast("Moved a week");render();}},"+7 days"),el("button",{class:"btn sm",onclick:()=>openDrawer(a.id)},"Open")));}
+function renderFu(){const W=$("#fu"),t=today();W.replaceChildren();
+  const cs=S.contacts.slice().sort((x,y)=>(x.followUpOn||"9999").localeCompare(y.followUpOn||"9999"));
+  const groups=[["Due now",cs.filter(c=>openC(c)&&c.followUpOn&&c.followUpOn<=t),true],["To send",cs.filter(c=>(c.status||"To send")==="To send"&&!(c.followUpOn&&c.followUpOn<=t))],
+    ["Coming up",cs.filter(c=>openC(c)&&c.status!=="To send"&&c.followUpOn&&c.followUpOn>t)],["Waiting, no date",cs.filter(c=>openC(c)&&c.status!=="To send"&&!c.followUpOn)]];
+  for(const [n,items,hot] of groups)if(items.length)W.append(el("div",{class:"fg"},el("h2",null,n,el("span",{class:"badge"+(hot?"":" z"),text:items.length})),el("div",{class:"cards"},items.map(cCard))));
+  const af=S.apps.filter(a=>isDate(a.followUpOn)&&a.followUpOn<=addDays(t,14)&&!["Rejected","Closed","Skipped","Offer"].includes(a.status)).sort((x,y)=>x.followUpOn.localeCompare(y.followUpOn));
+  if(af.length)W.append(el("div",{class:"fg"},el("h2",null,"Applications to follow up (next 2 weeks)",el("span",{class:"badge z",text:af.length})),el("div",{class:"cards"},af.map(aCard))));
+  const done=cs.filter(c=>!openC(c));if(done.length)W.append(el("details",{class:"fg"},el("summary",{class:"count",style:"cursor:pointer;margin-bottom:10px",text:"Referred / done ("+done.length+")"}),el("div",{class:"cards"},done.map(cCard))));
+  if(S.ready.contacts&&!cs.length&&!af.length)W.append(el("div",{class:"empty",text:"No follow-ups yet."}));}
+function contactDlg(c){const f=$("#dlgForm"),ins={};const mk=(k,ph,type)=>{const i=type==="sel"?el("select"):el("input",{type:type||"text",placeholder:ph});ins[k]=i;return el("div",{class:"f"},el("label",{text:ph}),i);};
+  const g=el("div",{class:"fields"},mk("name","Name"),mk("url","LinkedIn URL"),mk("company","Company"),mk("title","Their title"),mk("role","Role you asked about"),mk("channel","Channel","sel"),mk("status","Status","sel"),mk("sentOn","Sent on","date"),mk("followUpOn","Follow up on","date"));
+  CST.forEach(s=>ins.status.append(el("option",{value:s,text:s})));["LinkedIn","Email","Text","In person"].forEach(s=>ins.channel.append(el("option",{value:s,text:s})));
+  const note=el("textarea",{class:"txt",placeholder:"What you sent, what to say next"});
+  for(const k in ins)ins[k].value=c?(c[k]||(k==="status"?"To send":k==="channel"?"LinkedIn":"")):(k==="status"?"Sent – waiting":k==="channel"?"LinkedIn":k==="sentOn"?today():k==="followUpOn"?addDays(today(),5):"");note.value=c?c.note||"":"";
+  f.replaceChildren(el("h3",{text:c?"Edit follow-up":"Add follow-up"}),g,el("div",{class:"f wide",style:"margin-top:10px"},el("label",{text:"Notes"}),note),
+    el("div",{class:"dlgb"},c?el("button",{class:"btn ghost",value:"del",style:"color:var(--warn);margin-right:auto"},"Delete"):null,el("button",{class:"btn",value:"cancel"},"Cancel"),el("button",{class:"btn pri",value:"ok"},"Save")));
+  f.onsubmit=async e=>{e.preventDefault();const v=e.submitter&&e.submitter.value;$("#dlg").close();
+    if(v==="del"){try{await S.db.doc("contacts/"+c.id).delete();toast("Deleted");}catch(x){toast("Couldn't delete");}return;}
+    if(v!=="ok")return;const d={};for(const k in ins)d[k]=ins[k].value.trim();d.note=note.value.trim();if(!d.name){toast("Name is required");return;}if(c)d.history=c.history||[];saveContact(c&&c.id,d);toast("Saved");};
+  $("#dlg").showModal();}
+$("#addContact").addEventListener("click",()=>contactDlg(null));
+
+// ---------- wiring ----------
+function setView(v){S.view=v;document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on",t.dataset.view===v));
+  $("#vList").hidden=v!=="list";$("#vBoard").hidden=v!=="board";$("#vFu").hidden=v!=="fu";$("#vData").hidden=v!=="data";render();}
+document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click",()=>setView(t.dataset.view)));
+$("#q").addEventListener("input",e=>{S.q=e.target.value;S.limit=150;renderList();});
+$("#q2").addEventListener("input",renderBoard);
+$("#sort").value=S.sort;
+$("#sort").addEventListener("change",e=>{S.sort=e.target.value;lsSet("jt.sort",S.sort);renderList();});
+$("#fBtn").addEventListener("click",togglePanel);
+$("#importBtn").addEventListener("click",runImport);
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.sel&&!$("#dlg").open)closeDrawer();});
+render();init();
+}
+</script>
+</body>
+</html>
