@@ -66,6 +66,7 @@ header{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 9
     <div class="tabs">
       <button class="tab on" data-view="list">Applications</button>
       <button class="tab" data-view="board">Board</button>
+      <button class="tab" data-view="conn">Connections</button>
       <button class="tab" data-view="fu">Follow-ups<span class="badge z" id="fuBadge">0</span></button>
       <button class="tab" data-view="data">Data</button>
     </div>
@@ -155,6 +156,22 @@ main{max-width:1320px;margin:0 auto;padding:16px 22px 80px}
   .datab h2{margin:0 0 6px;font-size:18px}.datab p{color:var(--muted);margin:0 0 14px}
   .prog{height:8px;background:var(--soft);border-radius:4px;overflow:hidden;margin:12px 0 6px}.prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
   </style>
+  <style>
+  .cg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
+  .cc{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:13px 15px;box-shadow:var(--sh)}
+  .cc h3{margin:0 0 2px;font-size:15px;display:flex;align-items:center;gap:8px}.cc h3 .grow{flex:1}
+  .pp{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+  .pp li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13.5px}
+  .pp a{color:var(--accent);text-decoration:none;font-weight:600}.pp a:hover{text-decoration:underline}
+  .pp .tt{color:var(--muted);font-size:12.5px}
+  .pp .btn{margin-left:auto}
+  .ok{font-size:11.5px;font-weight:600;color:#16a34a}
+  </style>
+  <section id="vConn" hidden>
+    <div class="bar2"><input type="search" id="q3" placeholder="Search companies or people…"><label class="count" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="onlyPeople" checked> Only companies with connections</label></div>
+    <div class="cg" id="cg"></div>
+  </section>
+
   <section id="vData" hidden>
     <div class="datab">
       <h2>Import from the tracker sheet</h2>
@@ -230,7 +247,7 @@ function lsGet(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){retur
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 const stageOf=s=>STAGES.find(g=>g[1].includes(s))||STAGES[0];
 
-const S={apps:[],extras:{},qa:[],contacts:[],db:null,ready:{apps:false,contacts:false},view:"list",q:"",sort:(lsGet("jt.sort")||"found"),F:Object.assign(emptyF(),lsGet("jt.filters")||{}),stage:null,sel:null,limit:150};
+const S={apps:[],extras:{},qa:[],contacts:[],conns:[],db:null,ready:{apps:false,contacts:false},view:"list",q:"",sort:(lsGet("jt.sort")||"found"),F:Object.assign(emptyF(),lsGet("jt.filters")||{}),stage:null,sel:null,limit:150};
 
 // ---------- data ----------
 async function init(){
@@ -242,6 +259,7 @@ async function init(){
     $("#sync").textContent=S.apps.length?S.apps.length+" jobs":"";render();},e=>{$("#sync").textContent="Couldn't load jobs";});
   db.collection("extras").onSnapshot(sn=>{const m={};sn.docs.forEach(d=>m[d.id]=d.data());S.extras=m;},()=>{});
   db.collection("qa").onSnapshot(sn=>{S.qa=sn.docs.map(d=>Object.assign({id:d.id},d.data()));render();},()=>{});
+  db.collection("connections").onSnapshot(sn=>{S.conns=sn.docs.map(d=>Object.assign({id:d.id},d.data()));render();},()=>{});
   db.collection("contacts").onSnapshot(sn=>{S.contacts=sn.docs.map(d=>Object.assign({id:d.id},d.data()));S.ready.contacts=true;render();},()=>{});
 }
 const saving={};
@@ -271,6 +289,57 @@ function qaFor(a){const link=(a.link||"").toLowerCase(),nl=normLink(a.link);cons
     if(!hit&&d.company&&d.role)hit=d.company.toLowerCase()===String(a.company||"").toLowerCase()&&d.role.toLowerCase()===String(a.role||"").toLowerCase();
     if(hit)out.push(d);}return out;}
 
+const normCo=x=>String(x||"").toLowerCase().replace(/\(.*?\)/g," ").replace(/[^a-z0-9]+/g," ").trim();
+const coMatch=(n,m)=>!!n&&!!m&&(n===m||n.startsWith(m+" ")||m.startsWith(n+" "));
+const slugCo=x=>String(x||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"company";
+function connFor(company){const n=normCo(company);if(!n)return null;
+  return S.conns.find(c=>normCo(c.company)===n)||S.conns.find(c=>coMatch(n,normCo(c.company)))||null;}
+function peopleCount(company){const c=connFor(company);return c&&c.people?c.people.length:0;}
+function contactsAt(company){const n=normCo(company);return S.contacts.filter(c=>{const m=normCo(c.company);return coMatch(n,m);});}
+async function askReferral(a,p){
+  if(S.contacts.some(c=>c.url&&p.url&&c.url===p.url&&c.status!=="Done")){toast(p.name+" is already in Follow-ups");return;}
+  await saveContact(null,{name:p.name,url:p.url||"",title:p.title||"",company:a.company,role:a.role,status:"To send",channel:"LinkedIn",followUpOn:today(),note:"Ask for a referral for "+a.role+(a.resume?" (resume "+a.resume+")":"")+"."});
+  toast(p.name+" added to Follow-ups");}
+async function addConnection(company,p){
+  const ex=connFor(company);const id=ex?ex.id:slugCo(company);
+  const people=(ex&&ex.people?ex.people.slice():[]);people.push(p);
+  try{await S.db.doc("connections/"+id).set({company:ex?ex.company:company,people,checkedOn:today(),note:ex?ex.note||"":""});toast("Connection added");}catch(e){toast("Couldn't save — try again");}}
+async function markNone(company){const ex=connFor(company);const id=ex?ex.id:slugCo(company);
+  try{await S.db.doc("connections/"+id).set({company:ex?ex.company:company,people:ex&&ex.people||[],checkedOn:today(),note:ex?ex.note||"":""});toast("Marked as checked");}catch(e){toast("Couldn't save");}}
+function connSection(a){
+  const sec=el("div",{class:"sec"});const c=connFor(a.company);const ppl=c&&c.people?c.people:[];
+  sec.append(el("h3",null,"Your connections at "+a.company,ppl.length?el("span",{class:"tag",text:ppl.length}):null));
+  const msgd=contactsAt(a.company);
+  if(ppl.length){const ul=el("ul",{class:"pp"});
+    for(const p of ppl){const fu=S.contacts.find(x=>x.url&&p.url&&x.url===p.url);const u=safe(p.url);
+      ul.append(el("li",null,u?el("a",{href:u,target:"_blank",rel:"noopener noreferrer",text:p.name}):el("b",{text:p.name}),el("span",{class:"tt",text:p.title||""}),
+        fu?el("span",{class:"ok",text:"In follow-ups · "+(fu.status||"To send")}):el("button",{class:"btn sm",onclick:()=>askReferral(a,p)},"Ask for referral")));}
+    sec.append(ul);}
+  else sec.append(el("div",{class:"count",text:c?"No 1st-degree connections found"+(c.checkedOn?" (checked "+fmt(c.checkedOn)+")":"")+".":"Not checked on LinkedIn yet."}));
+  if(c&&c.note)sec.append(el("div",{class:"count",style:"margin-top:6px",text:c.note}));
+  const others=msgd.filter(x=>!ppl.some(p=>p.url&&p.url===x.url));
+  if(others.length){sec.append(el("div",{class:"count",style:"margin-top:10px;font-weight:600",text:"Also in your follow-ups"}));const ul=el("ul",{class:"pp"});
+    others.forEach(x=>ul.append(el("li",null,safe(x.url)?el("a",{href:safe(x.url),target:"_blank",rel:"noopener noreferrer",text:x.name}):el("b",{text:x.name}),el("span",{class:"tt",text:[x.title,x.status].filter(Boolean).join(" · ")}))));sec.append(ul);}
+  const n=el("input",{placeholder:"Name"}),u=el("input",{placeholder:"LinkedIn URL (https://…)"}),t=el("input",{placeholder:"Their title"});
+  sec.append(el("details",{style:"margin-top:8px"},el("summary",{class:"count",style:"cursor:pointer",text:"Add a connection"}),
+    el("div",{class:"f",style:"margin-top:8px;display:grid;gap:8px"},n,u,t,el("div",{style:"display:flex;gap:8px"},
+      el("button",{class:"btn sm pri",onclick:()=>{if(!n.value.trim())return;if(u.value.trim()&&!safe(u.value)){toast("Links must start with https://");return;}addConnection(a.company,{name:n.value.trim(),url:u.value.trim(),title:t.value.trim()});}},"Save"),
+      !c?el("button",{class:"btn sm",onclick:()=>markNone(a.company)},"Checked: no connections"):null))));
+  return sec;}
+function renderConn(){const G=$("#cg"),q=($("#q3").value||"").trim().toLowerCase(),only=$("#onlyPeople").checked;G.replaceChildren();
+  const jobs={};S.apps.forEach(a=>{const c=connFor(a.company);if(c)jobs[c.id]=(jobs[c.id]||0)+1;});
+  const list=S.conns.filter(c=>(!only||(c.people||[]).length)&&(!q||(c.company+" "+(c.people||[]).map(p=>p.name+" "+p.title).join(" ")).toLowerCase().includes(q)))
+    .sort((x,y)=>((y.people||[]).length-(x.people||[]).length)||x.company.localeCompare(y.company));
+  if(!list.length){G.append(el("div",{class:"empty",text:"No matches."}));return;}
+  for(const c of list){const ppl=c.people||[];
+    const card=el("div",{class:"cc"},el("h3",null,c.company,el("span",{class:"grow"}),el("span",{class:"tag",text:ppl.length+(ppl.length===1?" person":" people")})),
+      el("div",{class:"count",text:(jobs[c.id]?jobs[c.id]+(jobs[c.id]===1?" job":" jobs")+" tracked · ":"")+(c.checkedOn?"checked "+fmt(c.checkedOn):"")}));
+    if(ppl.length){const ul=el("ul",{class:"pp"});ppl.forEach(p=>{const u=safe(p.url);const fu=S.contacts.find(x=>x.url&&p.url&&x.url===p.url);
+      ul.append(el("li",null,u?el("a",{href:u,target:"_blank",rel:"noopener noreferrer",text:p.name}):el("b",{text:p.name}),el("span",{class:"tt",text:p.title||""}),fu?el("span",{class:"ok",text:fu.status||"To send"}):null));});card.append(ul);}
+    if(c.note)card.append(el("div",{class:"count",style:"margin-top:6px",text:c.note}));
+    if(jobs[c.id])card.append(el("button",{class:"btn sm",style:"margin-top:8px",onclick:()=>{S.F=emptyF();S.F.company=(S.apps.find(a=>connFor(a.company)===c)||{}).company||c.company;saveF();setView("list");}},"See jobs"));
+    G.append(card);}}
+
 // ---------- import ----------
 function cellText(v){if(v==null)return"";if(typeof v==="number")return String(v);if(typeof v==="string")return v;if(v.date)return String(v.date);if(v.markdown)return String(v.markdown);if(v.text)return String(v.text);return"";}
 function findRows(o,d){d=d||0;if(o==null||d>6)return null;if(typeof o==="string"){try{return findRows(JSON.parse(o),d+1);}catch(e){return null;}}
@@ -298,7 +367,7 @@ async function runImport(){
 }
 
 // ---------- render ----------
-function render(){renderPipe();renderBanner();if(S.view==="list")renderList();if(S.view==="board")renderBoard();if(S.view==="fu")renderFu();if(S.sel)renderDrawer();}
+function render(){renderPipe();renderBanner();if(S.view==="list")renderList();if(S.view==="board")renderBoard();if(S.view==="fu")renderFu();if(S.view==="conn")renderConn();if(S.sel)renderDrawer();}
 function renderPipe(){const p=$("#pipe");p.replaceChildren();const tot=S.apps.length||1;
   for(const [name,sts,color] of STAGES){const n=S.apps.filter(a=>sts.includes(a.status)).length;
     const b=el("button",{class:"stage"+(S.stage===name?" on":""),title:"Filter: "+name,onclick:()=>{S.stage=S.stage===name?null:name;S.F.statuses=[];saveF();S.limit=150;if(S.view!=="list")setView("list");else render();}},
@@ -324,13 +393,13 @@ function renderList(){
   for(const a of arr.slice(0,S.limit)){const hasQa=qaFor(a).some(d=>(d.items||[]).length);
     f.append(el("div",{class:"row"+(S.sel===a.id?" sel":""),tabindex:"0",onclick:()=>openDrawer(a.id),onkeydown:e=>{if(e.key==="Enter")openDrawer(a.id);}},
       scoreEl(a.score),
-      el("div",null,el("div",{class:"t1"},el("span",{class:"co",text:a.company}),el("span",{class:"ro"},roleLink(a)),hasQa?el("span",{class:"tag",text:"Q&A"}):null),el("div",{class:"t2",text:sub(a)})),
+      el("div",null,el("div",{class:"t1"},el("span",{class:"co",text:a.company}),el("span",{class:"ro"},roleLink(a)),hasQa?el("span",{class:"tag",text:"Q&A"}):null,(n=>n?el("span",{class:"tag",title:"LinkedIn connections at "+a.company,text:n+(n===1?" connection":" connections")}):null)(peopleCount(a.company))),el("div",{class:"t2",text:sub(a)})),
       status(a.status)));}
   if(arr.length>S.limit)f.append(el("button",{class:"more",onclick:()=>{S.limit+=200;renderList();}},"Show "+Math.min(200,arr.length-S.limit)+" more"));
   L.replaceChildren(f);
 }
 const WORK=["Remote","Hybrid","Onsite"];
-const FLAGS=[["referral","Has a referral"],["qa","Has saved answers"],["fu","Has a follow-up date"],["noresume","No resume yet"],["notes","Has my notes"]];
+const FLAGS=[["conn","Has LinkedIn connections"],["referral","Has a referral"],["qa","Has saved answers"],["fu","Has a follow-up date"],["noresume","No resume yet"],["notes","Has my notes"]];
 function workOf(a){const t=(a.location||"").toLowerCase();if(/remote/.test(t))return"Remote";if(/hybrid/.test(t))return"Hybrid";if(/onsite|on-site|in office/.test(t))return"Onsite";return"";}
 function daysAgo(iso){if(!isDate(iso))return 1e9;const [y,m,d]=iso.split("-").map(Number);return Math.round((new Date().setHours(12,0,0,0)-new Date(y,m-1,d,12))/864e5);}
 function passF(a){const F=S.F;
@@ -341,6 +410,7 @@ function passF(a){const F=S.F;
   if(F.minScore&&!(Number(a.score)>=F.minScore))return false;
   if(F.foundDays&&!(daysAgo(a.found)<=F.foundDays))return false;
   for(const f of F.flags){
+    if(f==="conn"&&!peopleCount(a.company))return false;
     if(f==="referral"&&!(a.referral&&!/^(to ask|no reply)?$/i.test(a.referral.trim())))return false;
     if(f==="qa"&&!qaFor(a).some(d=>(d.items||[]).length))return false;
     if(f==="fu"&&!isDate(a.followUpOn))return false;
@@ -422,6 +492,7 @@ function renderDrawer(force){
     el("div",{class:"db"},
       el("div",{style:"display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap"},status(a.status),el("span",{class:"grow"}),st,safe(a.link)?el("a",{class:"btn",href:safe(a.link),target:"_blank",rel:"noopener noreferrer"},"Open posting ↗"):null),
       el("div",{class:"sec",style:"margin-top:0"},el("h3",null,"Next step"),area("nextStep","What happens next")),
+      connSection(a),
       qs,
       el("div",{class:"sec"},el("h3",null,"My notes"),area("notes","Your private notes")),
       el("div",{class:"sec"},el("h3",null,"Details"),fields),
@@ -482,10 +553,11 @@ $("#addContact").addEventListener("click",()=>contactDlg(null));
 
 // ---------- wiring ----------
 function setView(v){S.view=v;document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on",t.dataset.view===v));
-  $("#vList").hidden=v!=="list";$("#vBoard").hidden=v!=="board";$("#vFu").hidden=v!=="fu";$("#vData").hidden=v!=="data";render();}
+  $("#vList").hidden=v!=="list";$("#vBoard").hidden=v!=="board";$("#vFu").hidden=v!=="fu";$("#vConn").hidden=v!=="conn";$("#vData").hidden=v!=="data";render();}
 document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click",()=>setView(t.dataset.view)));
 $("#q").addEventListener("input",e=>{S.q=e.target.value;S.limit=150;renderList();});
 $("#q2").addEventListener("input",renderBoard);
+$("#q3").addEventListener("input",renderConn);$("#onlyPeople").addEventListener("change",renderConn);
 $("#sort").value=S.sort;
 $("#sort").addEventListener("change",e=>{S.sort=e.target.value;lsSet("jt.sort",S.sort);renderList();});
 $("#fBtn").addEventListener("click",togglePanel);
